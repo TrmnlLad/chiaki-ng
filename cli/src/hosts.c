@@ -1,22 +1,20 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include "compat.h"
 #include "hosts.h"
 #include "psn.h"
 
 #include <chiaki/discovery.h>
 #include <chiaki/log.h>
 #include <chiaki/regist.h>
+#include <chiaki/thread.h>
 
-#include <arpa/inet.h>
 #include <ctype.h>
 #include <getopt.h>
-#include <netdb.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <unistd.h>
 
 extern ChiakiLog *ctl_log;
 
@@ -116,17 +114,17 @@ typedef struct seen_t
 
 static Seen seen[32];
 static int seen_count;
-static pthread_mutex_t seen_mutex = PTHREAD_MUTEX_INITIALIZER;
+static ChiakiMutex seen_mutex;
 
 static void discovery_cb(ChiakiDiscoveryHost *host, void *user)
 {
-	pthread_mutex_lock(&seen_mutex);
+	chiaki_mutex_lock(&seen_mutex);
 	for(int i = 0; i < seen_count; i++)
 	{
 		if(strcmp(seen[i].addr, host->host_addr ? host->host_addr : "") == 0
 			&& strcmp(seen[i].id, host->host_id ? host->host_id : "") == 0)
 		{
-			pthread_mutex_unlock(&seen_mutex);
+			chiaki_mutex_unlock(&seen_mutex);
 			return;
 		}
 	}
@@ -136,7 +134,7 @@ static void discovery_cb(ChiakiDiscoveryHost *host, void *user)
 		snprintf(seen[seen_count].id, sizeof(seen[0].id), "%s", host->host_id ? host->host_id : "");
 		seen_count++;
 	}
-	pthread_mutex_unlock(&seen_mutex);
+	chiaki_mutex_unlock(&seen_mutex);
 
 	printf("%-16s %-4s %-8s %-24s %s%s\n",
 		host->host_addr ? host->host_addr : "?",
@@ -199,6 +197,7 @@ int cmd_discover(Cfg *cfg, int argc, char *argv[])
 		return 1;
 	}
 
+	chiaki_mutex_init(&seen_mutex, false);
 	ChiakiDiscovery discovery;
 	if(chiaki_discovery_init(&discovery, ctl_log, addr.ss_family) != CHIAKI_ERR_SUCCESS)
 	{
@@ -223,7 +222,7 @@ int cmd_discover(Cfg *cfg, int argc, char *argv[])
 		packet.protocol_version = CHIAKI_DISCOVERY_PROTOCOL_VERSION_PS4;
 		((struct sockaddr_in *)&addr)->sin_port = htons(CHIAKI_DISCOVERY_PORT_PS4);
 		chiaki_discovery_send(&discovery, &packet, (struct sockaddr *)&addr, addr_len);
-		usleep((useconds_t)(timeout * 1e6 / 3));
+		compat_sleep_ms((uint32_t)(timeout * 1000 / 3));
 	}
 	chiaki_discovery_thread_stop(&thread);
 	chiaki_discovery_fini(&discovery);
@@ -236,8 +235,8 @@ int cmd_discover(Cfg *cfg, int argc, char *argv[])
 
 typedef struct regist_wait_t
 {
-	pthread_mutex_t mutex;
-	pthread_cond_t cond;
+	ChiakiMutex mutex;
+	ChiakiCond cond;
 	bool done;
 	ChiakiRegistEventType type;
 	ChiakiRegisteredHost host;
@@ -246,13 +245,13 @@ typedef struct regist_wait_t
 static void regist_cb(ChiakiRegistEvent *event, void *user)
 {
 	RegistWait *w = user;
-	pthread_mutex_lock(&w->mutex);
+	chiaki_mutex_lock(&w->mutex);
 	w->type = event->type;
 	if(event->type == CHIAKI_REGIST_EVENT_TYPE_FINISHED_SUCCESS && event->registered_host)
 		w->host = *event->registered_host;
 	w->done = true;
-	pthread_cond_signal(&w->cond);
-	pthread_mutex_unlock(&w->mutex);
+	chiaki_cond_signal(&w->cond);
+	chiaki_mutex_unlock(&w->mutex);
 }
 
 static void sanitize_name(const char *in, char *out, size_t out_size)
@@ -350,8 +349,8 @@ int cmd_register(Cfg *cfg, int argc, char *argv[])
 
 	RegistWait w;
 	memset(&w, 0, sizeof(w));
-	pthread_mutex_init(&w.mutex, NULL);
-	pthread_cond_init(&w.cond, NULL);
+	chiaki_mutex_init(&w.mutex, false);
+	chiaki_cond_init(&w.cond);
 
 	ChiakiRegist regist;
 	if(chiaki_regist_start(&regist, ctl_log, &info, regist_cb, &w) != CHIAKI_ERR_SUCCESS)
@@ -360,11 +359,13 @@ int cmd_register(Cfg *cfg, int argc, char *argv[])
 		return 1;
 	}
 	printf("Registering with %s...\n", host);
-	pthread_mutex_lock(&w.mutex);
+	chiaki_mutex_lock(&w.mutex);
 	while(!w.done)
-		pthread_cond_wait(&w.cond, &w.mutex);
-	pthread_mutex_unlock(&w.mutex);
+		chiaki_cond_wait(&w.cond, &w.mutex);
+	chiaki_mutex_unlock(&w.mutex);
 	chiaki_regist_fini(&regist);
+	chiaki_cond_fini(&w.cond);
+	chiaki_mutex_fini(&w.mutex);
 
 	if(w.type != CHIAKI_REGIST_EVENT_TYPE_FINISHED_SUCCESS)
 	{

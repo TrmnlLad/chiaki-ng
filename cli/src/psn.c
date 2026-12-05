@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include "compat.h"
 #include <stdint.h>
 
 #include "psn.h"
@@ -10,13 +11,9 @@
 
 #include <ctype.h>
 #include <getopt.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
-
-extern char **environ;
 
 // Public PS Remote Play app credentials, same as upstream chiaki-ng.
 #define PSN_CLIENT_ID "ba495a24-818c-472b-b12d-ff231c1b5745"
@@ -59,6 +56,10 @@ static bool http(const char *url, const char *post_body, Buf *out, long *status)
 	curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, write_cb);
 	curl_easy_setopt(c, CURLOPT_WRITEDATA, out);
 	curl_easy_setopt(c, CURLOPT_TIMEOUT, 30L);
+#ifdef _WIN32
+	// a standalone .exe has no CA bundle next to it; trust the Windows certificate store
+	curl_easy_setopt(c, CURLOPT_SSL_OPTIONS, (long)CURLSSLOPT_NATIVE_CA);
+#endif
 	struct curl_slist *headers = NULL;
 	if(post_body)
 	{
@@ -128,14 +129,6 @@ static bool extract_code(const char *redirect, char *code, size_t code_size)
 	return n > 0;
 }
 
-static void open_browser(const char *url)
-{
-	pid_t pid;
-	char *argv[] = { "open", (char *)url, NULL };
-	if(posix_spawnp(&pid, "open", NULL, NULL, argv, environ) == 0)
-		waitpid(pid, NULL, 0);
-}
-
 static bool account_id_to_b64(uint64_t user_id, char *out, size_t out_size)
 {
 	uint8_t bytes[8];
@@ -200,7 +193,7 @@ int cmd_login(Cfg *cfg, int argc, char *argv[])
 
 	printf("1. Sign in to PlayStation Network in the browser:\n\n   %s\n\n", PSN_AUTHORIZE_URL);
 	if(browser)
-		open_browser(PSN_AUTHORIZE_URL);
+		compat_open_url(PSN_AUTHORIZE_URL);
 	printf("2. After signing in you land on a page that says \"redirect\".\n"
 	       "   Copy that page's full URL from the address bar and paste it here:\n\n> ");
 	fflush(stdout);

@@ -1,31 +1,25 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "config.h"
+#include "compat.h"
 
 #include <ctype.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 const char *cfg_path(const char *file)
 {
 	static char path[2][1024];
 	static int which;
 	char *out = path[which ^= 1];
-	const char *dir = getenv("CHIAKI_CTL_DIR");
-	const char *xdg = getenv("XDG_CONFIG_HOME");
-	const char *home = getenv("HOME");
-	if(dir && *dir)
-		snprintf(out, sizeof(path[0]), "%s/%s", dir, file);
-	else if(xdg && *xdg)
-		snprintf(out, sizeof(path[0]), "%s/chiaki-ctl/%s", xdg, file);
-	else
-		snprintf(out, sizeof(path[0]), "%s/.config/chiaki-ctl/%s", home ? home : ".", file);
+#ifdef _WIN32
+	snprintf(out, sizeof(path[0]), "%s\\%s", compat_config_dir(), file);
+#else
+	snprintf(out, sizeof(path[0]), "%s/%s", compat_config_dir(), file);
+#endif
 	return out;
 }
 
@@ -73,9 +67,15 @@ bool cfg_load(Cfg *cfg, const char *path)
 		return errno == ENOENT;
 	char line[2048];
 	char section[256] = "";
+	bool first = true;
 	while(fgets(line, sizeof(line), f))
 	{
-		char *l = trim(line);
+		char *l = line;
+		// Notepad saves UTF-8 with a BOM
+		if(first && (unsigned char)l[0] == 0xef && (unsigned char)l[1] == 0xbb && (unsigned char)l[2] == 0xbf)
+			l += 3;
+		first = false;
+		l = trim(l);
 		if(!*l || *l == '#' || *l == ';')
 			continue;
 		if(*l == '[')
@@ -100,33 +100,49 @@ bool cfg_load(Cfg *cfg, const char *path)
 
 void cfg_mkdirs_for(const char *path)
 {
-	char buf[1024];
-	snprintf(buf, sizeof(buf), "%s", path);
-	for(char *p = buf + 1; *p; p++)
+	char dir[1024];
+	snprintf(dir, sizeof(dir), "%s", path);
+	char *sep = strrchr(dir, '/');
+#ifdef _WIN32
+	char *bs = strrchr(dir, '\\');
+	if(!sep || (bs && bs > sep))
+		sep = bs;
+#endif
+	if(!sep)
+		return;
+	*sep = '\0';
+	compat_mkdirs(dir);
+}
+
+typedef struct strbuf_t
+{
+	char *data;
+	size_t size, cap;
+} StrBuf;
+
+static void sb_printf(StrBuf *b, const char *fmt, const char *a, const char *c)
+{
+	int n = snprintf(NULL, 0, fmt, a, c);
+	if(n < 0)
+		return;
+	if(b->size + (size_t)n + 1 > b->cap)
 	{
-		if(*p != '/')
-			continue;
-		*p = '\0';
-		mkdir(buf, 0700);
-		*p = '/';
+		size_t cap = (b->cap + (size_t)n + 1) * 2;
+		char *d = realloc(b->data, cap);
+		if(!d)
+			abort();
+		b->data = d;
+		b->cap = cap;
 	}
+	snprintf(b->data + b->size, b->cap - b->size, fmt, a, c);
+	b->size += (size_t)n;
 }
 
 bool cfg_save(Cfg *cfg)
 {
 	cfg_mkdirs_for(cfg->path);
-	char tmp[1100];
-	snprintf(tmp, sizeof(tmp), "%s.tmp", cfg->path);
-	// registration keys live in here, keep it private
-	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-	if(fd < 0)
-		return false;
-	FILE *f = fdopen(fd, "w");
-	if(!f)
-	{
-		close(fd);
-		return false;
-	}
+	StrBuf b = { 0 };
+	sb_printf(&b, "%s%s", "", "");
 	const char **written = calloc(cfg->count + 1, sizeof(char *));
 	size_t nwritten = 0;
 	for(size_t i = 0; i < cfg->count; i++)
@@ -140,15 +156,15 @@ bool cfg_save(Cfg *cfg)
 			continue;
 		written[nwritten++] = sec;
 		if(*sec)
-			fprintf(f, "%s[%s]\n", i ? "\n" : "", sec);
+			sb_printf(&b, "%s[%s]\n", i ? "\n" : "", sec);
 		for(size_t k = i; k < cfg->count; k++)
 			if(strcmp(cfg->entries[k].section, sec) == 0)
-				fprintf(f, "%s = %s\n", cfg->entries[k].key, cfg->entries[k].value);
+				sb_printf(&b, "%s = %s\n", cfg->entries[k].key, cfg->entries[k].value);
 	}
 	free(written);
-	bool ok = fclose(f) == 0;
-	if(ok)
-		ok = rename(tmp, cfg->path) == 0;
+	// registration keys live in here, keep it private
+	bool ok = compat_write_file_atomic(cfg->path, b.data, b.size, true);
+	free(b.data);
 	return ok;
 }
 

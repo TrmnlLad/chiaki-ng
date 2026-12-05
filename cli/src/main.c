@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include "compat.h"
 #include "config.h"
 #include "hosts.h"
 #include "play.h"
@@ -12,7 +13,6 @@
 
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
 
 static ChiakiLog log_storage;
 ChiakiLog *ctl_log = &log_storage;
@@ -30,10 +30,17 @@ static const char config_template[] =
 	"# Play the console's game audio on this computer (video is never streamed)\n"
 	"enabled = true\n"
 	"volume = 100\n"
-	"# Drop queued audio once it lags more than this\n"
-	"latency_ms = 100\n"
-	"# Output device name, empty = system default\n"
+	"# Output device: full or partial name from 'chiaki-ctl audio-devices', e.g. Focusrite.\n"
+	"# Empty = system default (follows Windows' default device).\n"
 	"device =\n"
+	"# Audio backend, empty = best available (Windows: wasapi, directsound; Linux/WSL: pulseaudio, pipewire, alsa)\n"
+	"driver =\n"
+	"# Cushion queued before playback starts/resumes; raise if you hear crackles\n"
+	"prefill_ms = 30\n"
+	"# Max queued audio; beyond this, frames are dropped to catch back up\n"
+	"latency_ms = 100\n"
+	"# Device buffer in samples (480 = 10 ms at 48 kHz); raise if crackling on a busy machine\n"
+	"buffer_samples = 480\n"
 	"\n"
 	"[controls]\n"
 	"# Controller index or part of its name (see: chiaki-ctl controllers); empty = first found\n"
@@ -81,8 +88,7 @@ static const char config_template[] =
 static int cmd_config(Cfg *settings, Cfg *state, int argc, char *argv[])
 {
 	bool init = argc > 1 && strcmp(argv[1], "--init") == 0;
-	struct stat st;
-	bool exists = stat(settings->path, &st) == 0;
+	bool exists = compat_file_exists(settings->path);
 	if(init)
 	{
 		if(exists)
@@ -130,6 +136,7 @@ static void usage(void)
 		"  play           Connect and forward the controller (+ audio)\n"
 		"  wake           Wake a console from rest mode\n"
 		"  controllers    List controllers; 'controllers test' shows live mapped input\n"
+		"  audio-devices  List audio outputs (pick one with [audio] device = ...)\n"
 		"\n"
 		"Manage:\n"
 		"  hosts          List registered consoles\n"
@@ -141,6 +148,8 @@ static void usage(void)
 
 int main(int argc, char *argv[])
 {
+	SDL_SetMainReady();
+	compat_console_init();
 	chiaki_log_init(ctl_log, CHIAKI_LOG_INFO | CHIAKI_LOG_WARNING | CHIAKI_LOG_ERROR, chiaki_log_cb_print, NULL);
 
 	const char *config_path = NULL;
@@ -205,6 +214,8 @@ int main(int argc, char *argv[])
 		r = cmd_wake(&state, sub_argc, sub_argv);
 	else if(!strcmp(cmd, "controllers"))
 		r = cmd_controllers(&settings, sub_argc, sub_argv);
+	else if(!strcmp(cmd, "audio-devices"))
+		r = cmd_audio_devices(&settings, sub_argc, sub_argv);
 	else if(!strcmp(cmd, "hosts"))
 		r = cmd_hosts(&state, sub_argc, sub_argv);
 	else if(!strcmp(cmd, "forget"))

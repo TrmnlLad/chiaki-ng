@@ -7,5 +7,6 @@
 
 int cmd_play(Cfg *settings, Cfg *state, int argc, char *argv[]);
 int cmd_controllers(Cfg *cfg, int argc, char *argv[]);
+int cmd_audio_devices(Cfg *cfg, int argc, char *argv[]);
 
 #endif

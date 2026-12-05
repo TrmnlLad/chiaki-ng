@@ -3,7 +3,9 @@
 // LAN-only build: Remote Play over the internet (PSN holepunching) is not compiled in.
 // The session/ctrl/regist code only reaches these when a holepunch session is set, which never happens here.
 
+#ifndef _WIN32
 #include <netinet/in.h>
+#endif
 
 #include <chiaki/remote/holepunch.h>
 

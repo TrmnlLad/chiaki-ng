@@ -326,7 +326,7 @@ static bool handle_touch(Pad *pad, const SDL_ControllerTouchpadEvent *e)
 		return false;
 	uint16_t x = (uint16_t)clampd(e->x * TOUCHPAD_MAX_X, 0, TOUCHPAD_MAX_X - 1);
 	uint16_t y = (uint16_t)clampd(e->y * TOUCHPAD_MAX_Y, 0, TOUCHPAD_MAX_Y);
-	typeof(pad->touch[0][0]) *t = &pad->touch[e->touchpad][e->finger];
+	PadTouch *t = &pad->touch[e->touchpad][e->finger];
 	switch(e->type)
 	{
 		case SDL_CONTROLLERTOUCHPADDOWN:

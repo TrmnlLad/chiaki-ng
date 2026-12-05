@@ -108,6 +108,10 @@ endif()
 add_dependencies(chiaki-lib chiaki-pb)
 set_target_properties(chiaki-lib PROPERTIES OUTPUT_NAME chiaki)
 
+if(WIN32)
+	target_link_libraries(chiaki-lib wsock32 ws2_32 bcrypt iphlpapi)
+endif()
+
 if(APPLE)
 	target_link_libraries(chiaki-lib "-framework CoreServices")
 endif()

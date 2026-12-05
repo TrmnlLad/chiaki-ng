@@ -58,6 +58,12 @@ bool pad_parse_combo(const char *str, uint32_t *mask);
 int pad_input_from_name(const char *name);
 const char *pad_input_name(int input);
 
+typedef struct pad_touch_t
+{
+	bool active;
+	int8_t chiaki_id;
+} PadTouch;
+
 typedef struct pad_t
 {
 	PadSettings settings;
@@ -67,11 +73,7 @@ typedef struct pad_t
 	uint32_t buttons; // physical, ChiakiControllerButton bits
 	int16_t axis[SDL_CONTROLLER_AXIS_MAX];
 
-	struct
-	{
-		bool active;
-		int8_t chiaki_id;
-	} touch[2][2]; // [touchpad][finger]
+	PadTouch touch[2][2]; // [touchpad][finger]
 	ChiakiControllerState touch_state; // only touches are used
 
 	ChiakiOrientationTracker orient;
