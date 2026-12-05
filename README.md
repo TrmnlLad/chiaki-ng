@@ -1,25 +1,75 @@
+# chiaki-ctl
 
-![chiaki-ng Logo](gui/res/chiaking-logo.svg)
+A terminal-only fork of [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng) that turns a controller on your computer (e.g. a DualShock 4) into a **DualSense for your PS5** over Remote Play. **No video is streamed**; game audio can play on the computer.
 
-# [chiaki-ng](https://chiaki-ng.github.io/chiaki-ng/)
+Everything else from chiaki-ng (Qt GUI, video decoding, mic, internet/PSN remote play, Android, Switch, Steam Deck) has been removed. What's left is LAN pairing, the Remote Play session protocol, and controller and audio forwarding.
 
-An open source PlayStation remote play project serving as the next-generation of Chiaki with improvements and ongoing support now that the original Chiaki project is in maintenance mode only. [Click here to see the accompanying site for documentation, updates and more](https://chiaki-ng.github.io/chiaki-ng/).
+## What it does
 
-## Discord
-[chiaki-ng community Discord](https://discord.gg/tAMbRuwXDH)
+- **Pairing**: PSN sign-in (to get your account id), console discovery, PIN registration, wake from rest mode.
+- **Controller**: buttons, analog triggers, sticks, touchpad (two fingers), gyro and accelerometer (motion controls), lightbar color from games, rumble. DualSense haptics are converted into DualShock 4 rumble.
+- **Audio**: the console's game audio, decoded with Opus and played through the system output (optional).
+- **Settings**: per-stick deadzones, outer deadzone, sensitivity, response curve, axis inversion, stick swap, trigger deadzone or digital triggers, full button remapping, a PS-button combo (for when macOS grabs the PS button), a quit combo, and rumble strength.
 
-## Official downloads
-Only download chiaki-ng from these sources:
+## Build (macOS)
 
-- [GitHub Releases](https://github.com/chiaki-ng/chiaki-ng/releases)
-- [Flathub](https://flathub.org/apps/io.github.streetpea.Chiaki4deck)
-- winget: `winget install --id=StreetPea.chiaki-ng -e`
-- Homebrew: `brew install --cask streetpea/streetpea/chiaki-ng`
+```bash
+brew install cmake opus openssl@3 sdl2
+git submodule update --init
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$(brew --prefix);$(brew --prefix openssl@3)"
+cmake --build build -j
+./build/cli/chiaki-ctl --help
+```
 
-Other websites offering chiaki-ng downloads, such as chiaki-ng.com, are not run by this project, and we can't vouch for the files they serve.
+libcurl comes from macOS. The protobuf sources (`lib/protobuf/takion.pb.c/h`) are pre-generated, so no protoc is needed.
 
-## Disclaimer
-This project is not endorsed or certified by Sony Interactive Entertainment LLC.
+If `xcode-select -p` points at a path with a space in it, prefix the cmake commands with `DEVELOPER_DIR=/Library/Developer/CommandLineTools`.
 
-Chiaki is a Free and Open Source Software Client for PlayStation 4 and PlayStation 5 Remote Play
-for Linux, FreeBSD, OpenBSD, Android, macOS, Windows, Nintendo Switch and potentially even more platforms.
+## Setup (once)
+
+```bash
+chiaki-ctl login                 # sign in to PSN in the browser, paste the redirect URL back
+chiaki-ctl discover              # find the console's IP
+# PS5: Settings > System > Remote Play > Pair Device  -> shows an 8-digit code
+chiaki-ctl register --host 192.168.0.21 --pin 12345678
+chiaki-ctl config --init         # optional: write config.ini with every setting explained
+```
+
+## Play
+
+```bash
+chiaki-ctl controllers           # check the controller is seen (gyro/touchpad/rumble)
+chiaki-ctl controllers test      # live view of exactly what the console will receive
+chiaki-ctl play --wake           # wake the console if needed, connect, go
+chiaki-ctl play --no-audio       # controller only
+```
+
+End the session with Ctrl+C or with your `quit_combo`.
+
+Only one Remote Play client can be connected to a console at a time.
+
+## Files
+
+`~/.config/chiaki-ctl/` (override with `$CHIAKI_CTL_DIR`):
+
+- `config.ini`: your settings. You edit it and the tool never rewrites it.
+- `hosts.ini`: PSN account id and registered consoles with their keys (mode 0600). The tool manages this file.
+
+## Example config
+
+```ini
+[controls]
+deadzone_left = 0.12      # fixes stick drift
+curve_right = 1.5         # finer aim near center
+trigger_deadzone = 0.05
+haptics_rumble = strong
+ps_combo = l3+r3
+
+[remap]
+cross = circle
+circle = cross
+```
+
+## License
+
+AGPL-3.0, same as chiaki-ng. See `COPYING` and `LICENSES/`.
