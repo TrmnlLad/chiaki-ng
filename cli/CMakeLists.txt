@@ -18,6 +18,11 @@ add_executable(chiaki-ctl
 		src/play.h)
 
 target_link_libraries(chiaki-ctl chiaki-lib SDL2::SDL2 CURL::libcurl)
+# glibc keeps lround & co. in a separate libm that must be linked explicitly
+find_library(MATH_LIBRARY m)
+if(MATH_LIBRARY)
+	target_link_libraries(chiaki-ctl ${MATH_LIBRARY})
+endif()
 if(WIN32)
 	target_link_libraries(chiaki-ctl shell32 ws2_32)
 	# console app with our own main(); SDL must not swap in SDL_main/WinMain
